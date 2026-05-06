@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>HAMZA SHOP</title>
+
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+
+<style>
+body{margin:0;font-family:Arial;background:#070A12;color:white}
+.header{background:linear-gradient(90deg,#ffb300,#ff5e00);padding:15px;text-align:center;color:black;font-weight:bold;font-size:22px}
+.card{background:#111a2e;padding:15px;margin:10px;border-radius:10px}
+input,button,textarea{width:100%;padding:10px;margin-top:8px;border:none;border-radius:6px;box-sizing:border-box}
+button{background:linear-gradient(90deg,#ffb300,#ff5e00);font-weight:bold;cursor:pointer;font-size:15px}
+.nav{display:flex;gap:5px;padding:10px}
+.nav button{flex:1}
+img{width:100%;border-radius:10px}
+.link{text-align:center;color:#ffb300;cursor:pointer;margin-top:10px}
+.hidden{display:none}
+</style>
+</head>
+
+<body>
+
+<div class="header">HAMZA SHOP</div>
+
+<div class="nav">
+<button onclick="openShop()">SHOP</button>
+<button onclick="openItems()">ITEMS</button>
+<button onclick="openAdmin()">ADMIN PANEL</button>
+</div>
+
+<div id="authArea">
+
+<div id="loginBox" class="card">
+<h3>LOGIN</h3>
+<input id="loginEmail" placeholder="Email">
+<input id="loginPass" type="password" placeholder="Password">
+<button onclick="login()">LOGIN</button>
+
+<div class="link" onclick="showRegister()">Don't have account? Sign up</div>
+</div>
+
+<div id="registerBox" class="card hidden">
+<h3>SIGN UP</h3>
+<input id="regEmail" placeholder="Gmail">
+<input id="regPass" type="password" placeholder="Password">
+<input id="regPass2" type="password" placeholder="Confirm Password">
+<input id="regTG" placeholder="Telegram Username">
+<button onclick="register()">REGISTER</button>
+
+<div class="link" onclick="showLogin()">Back to Login</div>
+</div>
+
+</div>
+
+<div id="mainArea" class="hidden">
+
+<h3 id="balance">Balance: ₱0</h3>
+
+<div id="shopPage"></div>
+
+<!-- ITEMS PAGE -->
+<div id="itemsPage" class="hidden">
+  <h2>MY ITEMS</h2>
+  <div id="myItems"></div>
+</div>
+
+<!-- USER DASHBOARD -->
+<div class="card">
+<h3>MY ORDERS</h3>
+<div id="myOrders"></div>
+</div>
+
+</div>
+
+<script>
+
+const firebaseConfig = {
+ apiKey:"AIzaSyDN851CbnL2XGxazqzbnVZwFhEzIPsmBvo",
+ authDomain:"hamzapanel-abb1e.firebaseapp.com",
+ databaseURL:"https://hamzapanel-abb1e-default-rtdb.asia-southeast1.firebasedatabase.app",
+ projectId:"hamzapanel-abb1e"
+};
+
+firebase.initializeApp(firebaseConfig);
+
+const auth=firebase.auth();
+const db=firebase.database();
+
+let user=null;
+let isAdmin=false;
+let userTG="";
+let selectedFile=null;
+let selectedApk=null;
+
+/* UI */
+function showRegister(){
+loginBox.classList.add("hidden");
+registerBox.classList.remove("hidden");
+}
+
+function showLogin(){
+registerBox.classList.add("hidden");
+loginBox.classList.remove("hidden");
+}
+
+/* SHOP */
+function openShop(){
+if(!user)return alert("Login first");
+if(isAdmin)return alert("Admin cannot access shop");
+
+mainArea.classList.remove("hidden");
+shopPage.style.display="block";
+itemsPage.style.display="none";
+}
+
+/* ITEMS */
+function openItems(){
+if(!user)return alert("Login first");
+if(isAdmin)return alert("Admin cannot access items");
+
+shopPage.style.display="none";
+itemsPage.style.display="block";
+
+loadMyItems();
+}
+
+/* LOGIN */
+function login(){
+auth.signInWithEmailAndPassword(loginEmail.value,loginPass.value)
+.then(u=>{
+if(!u.user.emailVerified)return alert("Verify Gmail first");
+
+user=u.user;
+if(u.user.email==="admin@hamza.com") isAdmin=true;
+
+db.ref("users/"+user.uid).once("value",s=>{
+  let d=s.val()||{};
+  userTG=d.tg || "No Username";
+});
+
+authArea.style.display="none";
+mainArea.classList.remove("hidden");
+
+loadUser();
+loadProducts();
+loadMyOrders();
+})
+.catch(e=>alert(e.message));
+}
+
+/* REGISTER */
+function register(){
+let email=regEmail.value;
+let pass=regPass.value;
+let pass2=regPass2.value;
+let tg=regTG.value;
+
+if(pass!=pass2)return alert("Password not match");
+
+auth.createUserWithEmailAndPassword(email,pass)
+.then(u=>{
+  db.ref("users/"+u.user.uid).set({
+    email:email,
+    tg:tg,
+    balance:0
+  });
+
+  u.user.sendEmailVerification();
+  alert("Registered! Check Gmail to verify.");
+  showLogin();
+});
+}
+
+/* USER */
+function loadUser(){
+db.ref("users/"+user.uid).on("value",s=>{
+let d=s.val()||{};
+balance.innerText="Balance: ₱"+(d.balance||0);
+userTG=d.tg || "No Username";
+});
+}
+
+/* PRODUCTS */
+function loadProducts(){
+db.ref("products").on("value",s=>{
+let d=s.val()||{};
+let html="";
+
+for(let id in d){
+let p=d[id];
+
+html+=`
+<div class="card">
+<img src="${p.img}">
+<h3>${p.name}</h3>
+<p>${p.desc}</p>
+
+<select id="d${id}">
+<option value="3">3 Days - ₱${p.price[3]}</option>
+<option value="6">6 Days - ₱${p.price[6]}</option>
+<option value="12">12 Days - ₱${p.price[12]}</option>
+<option value="30">30 Days - ₱${p.price[30]}</option>
+<option value="60">60 Days - ₱${p.price[60]}</option>
+<option value="life">Lifetime - ₱${p.price.life}</option>
+</select>
+
+<button onclick="buy('${id}')">BUY NOW</button>
+</div>`;
+}
+
+shopPage.innerHTML=html;
+});
+}
+
+/* BUY + AUTO ADD TO ITEMS + DEDUCT BALANCE */
+function buy(id){
+let dur=document.getElementById("d"+id).value;
+
+db.ref("products/"+id).once("value",s=>{
+let p=s.val();
+let price=p.price[dur];
+
+db.ref("users/"+user.uid).once("value",u=>{
+let bal=u.val().balance||0;
+let tgUser=u.val().tg || "No Username";
+
+if(bal < price){
+return alert("❌ Not enough balance!");
+}
+
+// DEDUCT BALANCE
+db.ref("users/"+user.uid).child("balance").set(bal - price);
+
+// ADD DIRECTLY TO ITEMS
+db.ref("items").push({
+  uid:user.uid,
+  name:p.name,
+  apk:p.apk,
+  key:p.key || "",
+  duration:dur
+});
+
+// SAVE ORDER HISTORY
+db.ref("orders").push({
+  uid:user.uid,
+  pid:id,
+  duration:dur,
+  price:price,
+  tg:tgUser,
+  status:"completed"
+});
+
+alert("✅ Purchase successful! Check your Items page.");
+});
+});
+}
+
+/* USER DASHBOARD */
+function loadMyOrders(){
+db.ref("orders").on("value",s=>{
+let d=s.val()||{};
+let html="";
+
+for(let id in d){
+let o=d[id];
+if(o.uid===user.uid){
+
+html+=`
+<div class="card">
+Product: ${o.pid}<br>
+Duration: ${o.duration} Days<br>
+Price: ₱${o.price}<br>
+Status: ${o.status}
+</div>`;
+}
+}
+
+myOrders.innerHTML=html;
+});
+}
+
+/* LOAD MY ITEMS - WITH REAL DOWNLOAD */
+function loadMyItems(){
+let container=document.getElementById("myItems");
+container.innerHTML="";
+
+db.ref("items").orderByChild("uid").equalTo(user.uid).on("value",s=>{
+let d=s.val()||{};
+
+for(let id in d){
+let it=d[id];
+
+container.innerHTML+=`
+<div class="card">
+<h3>${it.name}</h3>
+<p>📅 Duration: ${it.duration} Days</p>
+
+<!-- THIS BUTTON DOWNLOADS FILE -->
+<button onclick="downloadApk('${it.apk}', '${it.name}.apk')">📥 DOWNLOAD APK</button>
+
+${it.key ? `<p>🔑 Key: ${it.key}</p>` : ""}
+</div>`;
+}
+});
+}
+
+/* FUNCTION TO DOWNLOAD APK */
+function downloadApk(url, filename){
+  let link=document.createElement("a");
+  link.href=url;
+  link.download=filename; // THIS MAKES IT DOWNLOAD
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+/* ADMIN PANEL */
+function openAdmin(){
+
+let pass=prompt("Enter Admin Password:");
+if(pass!=="HAMZALOVERAIN")return alert("❌ Wrong Password!");
+
+shopPage.style.display="none";
+itemsPage.style.display="none";
+mainArea.classList.remove("hidden");
+
+document.body.innerHTML+=`
+<div class="card">
+
+<h2>⚙️ ADMIN PANEL</h2>
+
+<!-- ADD PRODUCT -->
+<h3>➕ ADD NEW PRODUCT</h3>
+<input id="prodName" placeholder="Product Name">
+<textarea id="prodDesc" placeholder="Product Description"></textarea>
+
+<input type="file" id="prodImg" accept="image/*" onchange="handleFile(event)">
+<img id="preview" style="width:100px;height:100px;object-fit:cover;margin-top:10px;border-radius:10px;">
+
+<input type="file" id="prodApk" accept=".apk" onchange="handleApk(event)">
+<p id="apkName">No file chosen</p>
+
+<input id="prodKey" placeholder="Key (Optional)">
+
+<h4>💰 SET PRICES</h4>
+<input id="price3" type="number" placeholder="Price for 3 Days">
+<input id="price6" type="number" placeholder="Price for 6 Days">
+<input id="price12" type="number" placeholder="Price for 12 Days">
+<input id="price30" type="number" placeholder="Price for 30 Days">
+<input id="price60" type="number" placeholder="Price for 60 Days">
+<input id="pricelife" type="number" placeholder="Price for Lifetime">
+
+<button onclick="addProduct()">✅ ADD PRODUCT</button>
+
+<h3>👥 USERS LIST</h3>
+<div id="users"></div>
+
+<h3>💳 ADD / DEDUCT FUNDS</h3>
+<input id="uid" placeholder="Enter User UID">
+<input id="amt" type="number" placeholder="Enter Amount">
+<button onclick="add()">➕ ADD BALANCE</button>
+<button onclick="deduct()">➖ DEDUCT BALANCE</button>
+
+<h3>📦 PRODUCTS</h3>
+<div id="productList"></div>
+
+<h3>📋 ORDERS HISTORY</h3>
+<div id="orders"></div>
+
+</div>`;
+
+loadUsers();
+loadOrdersAdmin();
+loadAdminProducts();
+}
+
+/* HANDLE FILE */
+function handleFile(event){
+selectedFile = event.target.files[0];
+if(selectedFile){
+  let reader=new FileReader();
+  reader.onload=function(e){
+    document.getElementById("preview").src=e.target.result;
+  }
+  reader.readAsDataURL(selectedFile);
+}
+}
+
+/* HANDLE APK */
+function handleApk(event){
+selectedApk = event.target.files[0];
+document.getElementById("apkName").innerText = selectedApk ? selectedApk.name : "No file chosen";
+}
+
+/* ADD PRODUCT FUNCTION */
+function addProduct(){
+let name=document.getElementById("prodName").value;
+let desc=document.getElementById("prodDesc").value;
+let key=document.getElementById("prodKey").value;
+
+if(!selectedFile) return alert("Please select an image!");
+if(!selectedApk) return alert("Please select APK file!");
+
+let reader=new FileReader();
+reader.onload=function(e){
+  
+  let prices={
+    3: Number(document.getElementById("price3").value)||0,
+    6: Number(document.getElementById("price6").value)||0,
+    12: Number(document.getElementById("price12").value)||0,
+    30: Number(document.getElementById("price30").value)||0,
+    60: Number(document.getElementById("price60").value)||0,
+    life: Number(document.getElementById("pricelife").value)||0
+  };
+
+  let id=name.replace(/\s+/g, "-").toLowerCase();
+
+  db.ref("products/"+id).set({
+    name:name,
+    desc:desc,
+    img:e.target.result,
+    apk:URL.createObjectURL(selectedApk),
+    key:key,
+    price:prices
+  });
+
+  alert("✅ Product Added Successfully!");
+};
+reader.readAsDataURL(selectedFile);
+}
+
+/* USERS */
+function loadUsers(){
+db.ref("users").once("value",s=>{
+let d=s.val()||{};
+let html="";
+for(let id in d){
+html+=`
+<div class="card">
+UID: ${id}<br>
+Gmail: ${d[id].email}<br>
+Telegram: ${d[id].tg}<br>
+Balance: ₱${d[id].balance}
+</div>`;
+}
+users.innerHTML=html;
+});
+}
+
+/* BALANCE */
+function changeBalance(amount){
+db.ref("users/"+uid.value).child("balance")
+.transaction(v=>(v||0)+amount);
+}
+function add(){ changeBalance(Number(amt.value)); }
+function deduct(){ changeBalance(-Number(amt.value)); }
+
+/* PRODUCTS ADMIN */
+function loadAdminProducts(){
+db.ref("products").on("value",s=>{
+let d=s.val()||{};
+let html="";
+for(let id in d){
+html+=`
+<div class="card">
+${d[id].name}
+<button onclick="deleteProduct('${id}')">DELETE</button>
+</div>`;
+}
+productList.innerHTML=html;
+});
+}
+
+function deleteProduct(id){
+db.ref("products/"+id).remove();
+}
+
+/* ORDERS FOR ADMIN */
+function loadOrdersAdmin(){
+db.ref("orders").on("value",s=>{
+let d=s.val()||{};
+orders.innerHTML="";
+
+for(let id in d){
+let o=d[id];
+
+orders.innerHTML+=`
+<div class="card">
+User UID: ${o.uid}<br>
+<b>Telegram: ${o.tg}</b><br>
+Product: ${o.pid}<br>
+Duration: ${o.duration} Days<br>
+Price: ₱${o.price}<br>
+Status: ${o.status}
+</div>`;
+}
+});
+}
+
+</script>
+</body>
+</html>
